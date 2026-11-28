@@ -12,7 +12,7 @@ Manages releases for the addons enrolled in the GitHub App. It prepares changelo
 
 ### discover-addon-repositories
 
-Lists active addon repositories in the release App installation and resolves optional packaging settings. [Action file](.github/actions/discover-addon-repositories/action.yml)
+Lists active addon repositories in the release App installation. [Action file](.github/actions/discover-addon-repositories/action.yml)
 
 ### prepare-release
 

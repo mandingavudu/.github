@@ -63,7 +63,6 @@ jobs:
           token: ${{ steps.app.outputs.token }}
           repository: ${{ inputs.repository }}
           mode: ${{ steps.operation.outputs.mode }}
-          libeqol-repositories: ${{ vars.RELEASE_LIBEQOL_REPOS }}
 
   prepare:
     needs: discover
@@ -176,7 +175,6 @@ jobs:
         with:
           tag: ${{ steps.plan.outputs.tag }}
           repository-id: ${{ matrix.addon.id }}
-          install-libeqol: ${{ matrix.addon.install_libeqol }}
           github-token: ${{ steps.app.outputs.token }}
           curseforge-token: ${{ secrets.CF_API_TOKEN }}
           retry-upload: ${{ needs.discover.outputs.mode == 'publish' && inputs.retry-upload == true }}

@@ -11,7 +11,6 @@ def main():
         raise SystemExit(f"Choose an addon repository for {mode}.")
 
     shared_repo = os.environ["GITHUB_REPOSITORY"].lower()
-    libeqol_repos = set(os.environ["LIBEQOL_REPOSITORIES"].lower().split())
     pages = json.loads(subprocess.check_output([
         "gh", "api", "--paginate", "--slurp", "installation/repositories?per_page=100",
     ]))
@@ -21,15 +20,13 @@ def main():
             name, full_name = repo["name"].lower(), repo["full_name"].lower()
             if repo["archived"] or repo.get("disabled") or full_name == shared_repo:
                 continue
-            aliases = {name, full_name}
-            if requested and requested not in aliases:
+            if requested and requested not in {name, full_name}:
                 continue
             repositories.append({
                 "id": repo["id"],
                 "name": repo["name"],
                 "full_name": repo["full_name"],
                 "branch": repo["default_branch"],
-                "install_libeqol": bool(aliases & libeqol_repos),
             })
 
     if requested and not repositories:
