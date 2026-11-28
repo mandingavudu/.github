@@ -1,0 +1,43 @@
+name: Plan addon release
+description: Find a stable tag or a merged changelog PR eligible for publishing
+inputs:
+  token:
+    description: GitHub App token for the addon repository
+    required: true
+  repository:
+    description: Addon repository in owner/name form
+    required: true
+  branch:
+    description: Default branch checked out by the workflow
+    required: true
+  app-slug:
+    description: GitHub App that authors weekly changelog PRs
+    required: true
+  mode:
+    description: Scan for pending releases or publish an explicit tag
+    required: true
+  tag:
+    description: Stable version tag requested for manual publishing
+outputs:
+  tag:
+    description: Stable tag ready to be published
+    value: ${{ steps.plan.outputs.tag }}
+  merge-commit:
+    description: Merge commit to sign when the tag does not exist yet
+    value: ${{ steps.plan.outputs.merge-commit }}
+  pr-title:
+    description: Changelog pull request title to verify before signing
+    value: ${{ steps.plan.outputs.pr-title }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ADDON_REPOSITORY: ${{ inputs.repository }}
+        ADDON_BRANCH: ${{ inputs.branch }}
+        RELEASE_APP_SLUG: ${{ inputs.app-slug }}
+        RELEASE_MODE: ${{ inputs.mode }}
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: python3 "$GITHUB_ACTION_PATH/plan_release.py"

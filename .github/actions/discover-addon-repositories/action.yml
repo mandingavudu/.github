@@ -1,0 +1,28 @@
+name: Discover addon repositories
+description: List the addon repositories enrolled in the release GitHub App
+inputs:
+  token:
+    description: GitHub App token scoped to the installation
+    required: true
+  repository:
+    description: Optional name of a single enrolled repository
+  mode:
+    description: Release operation requested by the workflow
+    required: true
+  libeqol-repositories:
+    description: Whitespace-separated repository names that need LibEQOL
+outputs:
+  repositories:
+    description: Repository metadata for the workflow matrix
+    value: ${{ steps.discover.outputs.repositories }}
+runs:
+  using: composite
+  steps:
+    - id: discover
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ADDON_REPOSITORY: ${{ inputs.repository }}
+        RELEASE_MODE: ${{ inputs.mode }}
+        LIBEQOL_REPOSITORIES: ${{ inputs.libeqol-repositories }}
+      run: python3 "$GITHUB_ACTION_PATH/discover_repositories.py"
