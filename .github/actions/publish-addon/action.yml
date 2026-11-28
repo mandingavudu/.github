@@ -9,9 +9,6 @@ inputs:
   retry-upload:
     description: Whether to allow another upload attempt for this tag
     default: 'false'
-  install-libeqol:
-    description: Whether to install LibEQOL during packaging
-    default: 'false'
   curseforge-token:
     description: CurseForge API token
     required: true
@@ -43,8 +40,14 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/find_curseforge_project.sh"
 
+    - name: Read addon release configuration
+      if: inputs.tag != ''
+      id: config
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/read_release_config.py"
+
     - name: Install LibEQOL
-      if: inputs.tag != '' && inputs.install-libeqol == 'true'
+      if: steps.config.outputs.install-libeqol == 'true'
       uses: R41z0r/LibEQOL@v1.0.0
       with:
         destination: Libs

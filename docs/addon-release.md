@@ -19,14 +19,23 @@ Add these values once in this repository under **Settings → Secrets and variab
 | --- | --- | --- |
 | `RELEASE_APP_CLIENT_ID` | Variable | GitHub App client ID |
 | `RELEASE_SIGNING_EMAIL` | Variable | Email of the GitHub account that owns the SSH signing key |
-| `RELEASE_LIBEQOL_REPOS` | Variable | Optional whitespace-separated list of repositories that need LibEQOL, such as `MandingaSenseiClassResourceBar` |
 | `RELEASE_APP_PRIVATE_KEY` | Secret | Full contents of the GitHub App's downloaded `.pem` file |
 | `RELEASE_SIGNING_KEY` | Secret | SSH private signing key with the public key registered on GitHub as a signing key |
 | `CF_API_TOKEN` | Secret | CurseForge token with permission to publish the enrolled projects |
 
 The app key authenticates the workflow to GitHub. The SSH key signs the Git tag. [GitHub tag signing](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-tags)
 
+## Configure an addon repository
+
 An enrolled addon needs a root TOC with `X-Curse-Project-ID`, a `README.md`, and a `CHANGELOG.md`. Use a stable `vX.Y.Z` tag on the first-parent history of the default branch with a matching first release heading, formatted as `# X.Y.Z` or `## X.Y.Z`.
+
+For an addon that needs LibEQOL, add `.github/addon-release.json` to that addon repository. The workflow reads the file from the tagged commit and installs LibEQOL before packaging.
+
+```json
+{
+  "install-libeqol": true
+}
+```
 
 ## Prepare and publish a release
 

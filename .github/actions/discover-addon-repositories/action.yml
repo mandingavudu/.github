@@ -9,8 +9,6 @@ inputs:
   mode:
     description: Release operation requested by the workflow
     required: true
-  libeqol-repositories:
-    description: Whitespace-separated repository names that need LibEQOL
 outputs:
   repositories:
     description: Repository metadata for the workflow matrix
@@ -24,5 +22,4 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         ADDON_REPOSITORY: ${{ inputs.repository }}
         RELEASE_MODE: ${{ inputs.mode }}
-        LIBEQOL_REPOSITORIES: ${{ inputs.libeqol-repositories }}
       run: python3 "$GITHUB_ACTION_PATH/discover_repositories.py"
