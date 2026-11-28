@@ -1,14 +1,22 @@
 name: Publish addon
 description: Package the addon and sync its CurseForge description
 inputs:
-  upload:
-    description: Whether to package and upload the addon before syncing its description
+  tag:
+    description: Tag to package and upload before syncing the description
+  repository-id:
+    description: GitHub repository ID used to record upload attempts in the shared repository
     required: true
+  retry-upload:
+    description: Whether to allow another upload attempt for this tag
+    default: 'false'
   install-libeqol:
     description: Whether to install LibEQOL during packaging
     default: 'false'
   curseforge-token:
     description: CurseForge API token
+    required: true
+  github-token:
+    description: Release App token for the addon repository
     required: true
 runs:
   using: composite
@@ -19,13 +27,16 @@ runs:
         CF_API_TOKEN: ${{ inputs.curseforge-token }}
       run: |
         if [[ -z "$CF_API_TOKEN" ]]; then
-          echo '::error::Set the CF_API_TOKEN secret in the calling repository.'
+          echo '::error::Set the CF_API_TOKEN secret in the shared release repository.'
           exit 1
         fi
 
-    - uses: actions/checkout@v6
-      with:
-        fetch-depth: 0
+    - name: Check out the release tag
+      if: inputs.tag != ''
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: bash "$GITHUB_ACTION_PATH/checkout_release_tag.sh"
 
     - name: Find the CurseForge project
       id: project
@@ -33,17 +44,42 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/find_curseforge_project.sh"
 
     - name: Install LibEQOL
-      if: inputs.upload == 'true' && inputs.install-libeqol == 'true'
+      if: inputs.tag != '' && inputs.install-libeqol == 'true'
       uses: R41z0r/LibEQOL@v1.0.0
       with:
         destination: Libs
 
+    - name: Record the CurseForge upload attempt
+      if: inputs.tag != ''
+      id: attempt
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ADDON_REPOSITORY_ID: ${{ inputs.repository-id }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        RETRY_UPLOAD: ${{ inputs.retry-upload }}
+      run: bash "$GITHUB_ACTION_PATH/record_upload_attempt.sh"
+
     - name: Package and upload
-      if: inputs.upload == 'true'
+      if: inputs.tag != ''
+      id: package
       uses: BigWigsMods/packager@v2
       env:
-        GH_API_TOKEN: ${{ github.token }}
+        GH_API_TOKEN: ${{ inputs.github-token }}
         CF_API_TOKEN: ${{ inputs.curseforge-token }}
+
+    - name: Record the upload result
+      if: always() && steps.attempt.outputs.deployment-id != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DEPLOYMENT_ID: ${{ steps.attempt.outputs.deployment-id }}
+        RESULT: ${{ steps.package.outcome == 'success' && 'success' || 'failure' }}
+      run: >-
+        gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses"
+        -f state="$RESULT" -F auto_inactive=false
+        --silent
 
     - name: Sync the CurseForge description
       shell: bash
