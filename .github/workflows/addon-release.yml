@@ -23,10 +23,6 @@ on:
       curseforge-token:
         required: true
 
-defaults:
-  run:
-    shell: bash
-
 permissions:
   contents: read
 
@@ -62,7 +58,6 @@ jobs:
       - name: Create or update the changelog PR
         if: steps.notes.outputs.version != ''
         uses: peter-evans/create-pull-request@v8
-        id: pr
         with:
           token: ${{ steps.app.outputs.token }}
           base: main
@@ -71,13 +66,6 @@ jobs:
           sign-commits: true
           title: 'chore(release): add ${{ steps.notes.outputs.version }} changelog'
           commit-message: 'chore(release): add ${{ steps.notes.outputs.version }} changelog'
-
-      - name: Enable squash auto-merge
-        if: steps.pr.outputs.pull-request-number != ''
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
-        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash
 
   tag:
     if: >-

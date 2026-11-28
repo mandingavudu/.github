@@ -2,7 +2,7 @@
 
 ## Caller workflow
 
-Add the caller below as `.github/workflows/release.yml` in an addon repository. The example checks for releases on Mondays at 11:00 p.m. local time in Irvine, California, and on manual runs from `main`. Adjust `cron` and `timezone` to choose your schedule. After GitHub squash-merges the changelog PR, the workflow signs an empty-message tag on the merged commit. A `v*` tag push packages the addon, publishes it to CurseForge, and syncs its description from `README.md`. Select **Sync only the CurseForge description** for a description-only run.
+Add the caller below as `.github/workflows/release.yml` in an addon repository. The example checks for releases on Mondays at 11:00 p.m. local time in Irvine, California, and on manual runs from `main`. Adjust `cron` and `timezone` to choose your schedule. When the changelog PR is ready, squash-merge it manually. The workflow then signs an empty-message tag on the merged commit. A `v*` tag push packages the addon, publishes it to CurseForge, and syncs its description from `README.md`. Select **Sync only the CurseForge description** for a description-only run.
 
 ```yaml
 name: Release
@@ -50,7 +50,7 @@ The GitHub App gives the workflow a bot identity for opening changelog PRs and p
 
 ## Configure each addon repository
 
-Enable squash merging and auto-merge in the repository's **Settings → General**. Add the values below under **Settings → Secrets and variables → Actions**. The app's private key authenticates the bot to GitHub, and the separate SSH signing key signs the Git tag.
+Enable squash merging in the repository's **Settings → General**. Add the values below under **Settings → Secrets and variables → Actions**. The app's private key authenticates the bot to GitHub, and the separate SSH signing key signs the Git tag.
 
 | Name | Type | Value |
 | --- | --- | --- |
