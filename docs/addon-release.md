@@ -2,15 +2,15 @@
 
 ## Caller workflow
 
-Add the caller below as `.github/workflows/release.yml` in an addon repository. The example checks for releases on Mondays at 11:00 p.m. local time in Irvine, California, and on manual runs from `main`. Adjust `cron` and `timezone` to choose your schedule. When the changelog PR is ready, squash-merge it manually. The workflow then signs an empty-message tag on the merged commit. A `v*` tag push packages the addon, publishes it to CurseForge, and syncs its description from `README.md`. Select **Sync only the CurseForge description** for a description-only run.
+Add the caller below as `.github/workflows/release.yml` in an addon repository. The example checks for releases on Mondays at 19:00 Brasília time (BRT) and on manual runs from `main`. Adjust `cron` and `timezone` to choose your schedule. When the changelog PR is ready, squash-merge it manually. The workflow then signs an empty-message tag on the merged commit. A `v*` tag push packages the addon, publishes it to CurseForge, and syncs its description from `README.md`. Select **Sync only the CurseForge description** for a description-only run.
 
 ```yaml
 name: Release
 
 on:
   schedule:
-    - cron: '0 23 * * 1'
-      timezone: America/Los_Angeles
+    - cron: '0 19 * * 1'
+      timezone: America/Sao_Paulo
   workflow_dispatch:
     inputs:
       description-only:
