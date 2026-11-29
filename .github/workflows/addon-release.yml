@@ -1,100 +1,91 @@
 name: Addon release
 
 on:
-  schedule:
-    - cron: '0 19 * * 1'
-      timezone: America/Sao_Paulo
-    - cron: '7,37 * * * *'
-  workflow_dispatch:
+  workflow_call:
     inputs:
       mode:
-        description: Release operation
-        type: choice
-        options:
-          - prepare
-          - scan
-          - publish
-          - description
-        default: scan
-      repository:
-        description: Addon repository name (required for publish and description)
+        description: Manual release operation
         type: string
+        default: run
       tag:
-        description: Existing vX.Y.Z tag (required for publish)
+        description: Existing vX.Y.Z tag for a manual publish
         type: string
       retry-upload:
-        description: Retry a previous upload attempt after checking CurseForge
+        description: Retry an earlier upload after checking CurseForge
         type: boolean
         default: false
+      signing-email:
+        description: Email of the GitHub account that owns the SSH signing key
+        type: string
+        required: true
+    secrets:
+      signing-key:
+        required: true
+      curseforge-token:
+        required: true
 
 permissions:
-  contents: read
+  contents: write
+  deployments: write
+  pull-requests: write
 
 jobs:
-  discover:
+  release:
     if: >-
-      (github.event_name == 'schedule' && vars.RELEASE_APP_CLIENT_ID != '') ||
-      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'pull_request' && github.event.action == 'closed' &&
+       github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch &&
+       github.event.pull_request.head.ref == 'automation/weekly-release' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login == 'github-actions[bot]' &&
+       startsWith(github.event.pull_request.title, 'chore(release): add v'))
     runs-on: ubuntu-latest
-    outputs:
-      repositories: ${{ steps.addons.outputs.repositories }}
-      mode: ${{ steps.operation.outputs.mode }}
+    concurrency: addon-release-${{ github.repository }}
     steps:
       - name: Select release operation
         id: operation
         shell: bash
         env:
-          MODE: ${{ inputs.mode || (github.event.schedule == '0 19 * * 1' && 'prepare' || 'scan') }}
-        run: printf 'mode=%s\n' "$MODE" >> "$GITHUB_OUTPUT"
-
-      - name: Create installation discovery token
-        id: app
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          permission-contents: read
-
-      - name: List enrolled addons
-        id: addons
-        uses: $/.github/actions/discover-addon-repositories
-        with:
-          token: ${{ steps.app.outputs.token }}
-          repository: ${{ inputs.repository }}
-          mode: ${{ steps.operation.outputs.mode }}
-
-  prepare:
-    needs: discover
-    if: needs.discover.outputs.mode == 'prepare' && needs.discover.outputs.repositories != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        addon: ${{ fromJSON(needs.discover.outputs.repositories) }}
-    name: Prepare ${{ matrix.addon.name }}
-    runs-on: ubuntu-latest
-    concurrency: addon-release-prepare-${{ matrix.addon.full_name }}
-    steps:
-      - name: Create addon App token
-        id: app
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ matrix.addon.name }}
-          permission-contents: write
-          permission-pull-requests: write
+          EVENT: ${{ github.event_name }}
+          MANUAL_MODE: ${{ inputs.mode }}
+        run: |
+          case "$EVENT" in
+            schedule) mode=prepare ;;
+            pull_request) mode=merged-pr ;;
+            push) mode=publish ;;
+            workflow_dispatch)
+              case "$MANUAL_MODE" in
+                run|prepare|scan|publish|description) mode=$MANUAL_MODE ;;
+                *) echo '::error::Unknown addon release operation.'; exit 1 ;;
+              esac
+              ;;
+          esac
+          printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v6
         with:
-          repository: ${{ matrix.addon.full_name }}
-          ref: ${{ matrix.addon.branch }}
-          token: ${{ steps.app.outputs.token }}
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: ${{ steps.operation.outputs.mode != 'prepare' }}
+
+      - name: Find an eligible release
+        if: steps.operation.outputs.mode != 'prepare' && steps.operation.outputs.mode != 'description'
+        id: plan
+        uses: $/.github/actions/plan-addon-release
+        with:
+          token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          branch: ${{ github.event.repository.default_branch }}
+          mode: ${{ steps.operation.outputs.mode }}
+          tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          tag-sha: ${{ github.event_name == 'push' && github.sha || '' }}
+          merge-commit: ${{ github.event.pull_request.merge_commit_sha }}
+          pr-title: ${{ github.event.pull_request.title }}
 
       - name: Calculate version and update changelog
+        if: steps.operation.outputs.mode == 'prepare' || (steps.operation.outputs.mode == 'run' && steps.plan.outputs.tag == '')
         id: notes
         uses: $/.github/actions/prepare-release
 
@@ -102,57 +93,13 @@ jobs:
         if: steps.notes.outputs.version != ''
         uses: peter-evans/create-pull-request@v8
         with:
-          token: ${{ steps.app.outputs.token }}
-          base: ${{ matrix.addon.branch }}
+          token: ${{ github.token }}
+          base: ${{ github.event.repository.default_branch }}
           branch: automation/weekly-release
           add-paths: CHANGELOG.md
           sign-commits: true
           title: 'chore(release): add ${{ steps.notes.outputs.version }} changelog'
           commit-message: 'chore(release): add ${{ steps.notes.outputs.version }} changelog'
-
-  release:
-    needs: discover
-    if: needs.discover.outputs.mode != 'prepare' && needs.discover.outputs.repositories != '[]'
-    permissions:
-      contents: read
-      deployments: write
-    strategy:
-      fail-fast: false
-      matrix:
-        addon: ${{ fromJSON(needs.discover.outputs.repositories) }}
-    name: Release ${{ matrix.addon.name }}
-    runs-on: ubuntu-latest
-    concurrency: addon-release-publish-${{ matrix.addon.full_name }}
-    steps:
-      - name: Create addon App token
-        id: app
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ matrix.addon.name }}
-          permission-contents: write
-          permission-pull-requests: read
-
-      - uses: actions/checkout@v6
-        with:
-          repository: ${{ matrix.addon.full_name }}
-          ref: ${{ matrix.addon.branch }}
-          token: ${{ steps.app.outputs.token }}
-          fetch-depth: 0
-
-      - name: Find an eligible release
-        if: needs.discover.outputs.mode != 'description'
-        id: plan
-        uses: $/.github/actions/plan-addon-release
-        with:
-          token: ${{ steps.app.outputs.token }}
-          repository: ${{ matrix.addon.full_name }}
-          branch: ${{ matrix.addon.branch }}
-          app-slug: ${{ steps.app.outputs.app-slug }}
-          mode: ${{ needs.discover.outputs.mode }}
-          tag: ${{ inputs.tag }}
 
       - name: Check out the merged changelog commit
         if: steps.plan.outputs.merge-commit != ''
@@ -166,15 +113,14 @@ jobs:
         uses: $/.github/actions/sign-release-tag
         with:
           pull-request-title: ${{ steps.plan.outputs.pr-title }}
-          signing-email: ${{ vars.RELEASE_SIGNING_EMAIL }}
-          signing-key: ${{ secrets.RELEASE_SIGNING_KEY }}
+          signing-email: ${{ inputs.signing-email }}
+          signing-key: ${{ secrets.signing-key }}
 
       - name: Publish the addon or sync its description
-        if: steps.plan.outputs.tag != '' || needs.discover.outputs.mode == 'description'
+        if: steps.plan.outputs.tag != '' || steps.operation.outputs.mode == 'description'
         uses: $/.github/actions/publish-addon
         with:
           tag: ${{ steps.plan.outputs.tag }}
-          repository-id: ${{ matrix.addon.id }}
-          github-token: ${{ steps.app.outputs.token }}
-          curseforge-token: ${{ secrets.CF_API_TOKEN }}
-          retry-upload: ${{ needs.discover.outputs.mode == 'publish' && inputs.retry-upload == true }}
+          github-token: ${{ github.token }}
+          curseforge-token: ${{ secrets.curseforge-token }}
+          retry-upload: ${{ github.event_name == 'workflow_dispatch' && steps.operation.outputs.mode == 'publish' && inputs.retry-upload }}
