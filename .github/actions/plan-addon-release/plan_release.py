@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 STABLE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 RELEASE_TITLE = re.compile(r"chore\(release\): add (v[0-9]+\.[0-9]+\.[0-9]+) changelog")
 RELEASE_BRANCH = "automation/weekly-release"
+RELEASE_BOT = "github-actions[bot]"
 
 
 def git(*args):
@@ -32,20 +33,28 @@ def published_tags(repo):
     }
 
 
-def merged_release_prs(repo, branch, bot, first_parent):
+def merged_release_prs(repo, branch, first_parent):
     owner = repo.split("/", 1)[0]
     pulls = list_items(f"repos/{repo}/pulls", state="closed", base=branch, head=f"{owner}:{RELEASE_BRANCH}")
     for pull in pulls:
         title = RELEASE_TITLE.fullmatch(pull["title"])
         head = pull["head"]
         if (title and pull["merged_at"] and pull["merge_commit_sha"] in first_parent
-                and (pull.get("user") or {}).get("login") == bot
+                and (pull.get("user") or {}).get("login") == RELEASE_BOT
                 and head["ref"] == RELEASE_BRANCH
                 and (head.get("repo") or {}).get("full_name") == repo):
             yield title[1], pull["merge_commit_sha"], pull["title"]
 
 
-def pending_release(repo, branch, bot, published, tags):
+def release_for_commit(repo, tag, commit, title, tags):
+    if tag not in tags:
+        return {"tag": tag, "merge-commit": commit, "pr-title": title}
+    if git("rev-parse", f"refs/tags/{tag}^{{commit}}") != commit:
+        raise SystemExit(f"{tag} already points to a different commit in {repo}.")
+    return {"tag": tag}
+
+
+def pending_release(repo, branch, published, tags):
     first_parent = set(git("rev-list", "--first-parent", "HEAD").splitlines())
     latest = max(map(version, published), default=None)
 
@@ -58,15 +67,9 @@ def pending_release(repo, branch, bot, published, tags):
             if is_new(tag) and git("rev-parse", f"refs/tags/{tag}^{{commit}}") in first_parent:
                 candidates[tag] = {"tag": tag}
 
-    for tag, commit, title in merged_release_prs(repo, branch, bot, first_parent):
-        if not is_new(tag):
-            continue
-        if tag in tags:
-            if git("rev-parse", f"refs/tags/{tag}^{{commit}}") != commit:
-                raise SystemExit(f"{tag} already points to a different commit in {repo}.")
-            candidates[tag] = {"tag": tag}
-        else:
-            candidates[tag] = {"tag": tag, "merge-commit": commit, "pr-title": title}
+    for tag, commit, title in merged_release_prs(repo, branch, first_parent):
+        if is_new(tag):
+            candidates[tag] = release_for_commit(repo, tag, commit, title, tags)
 
     if candidates:
         return candidates[min(candidates, key=version)]
@@ -78,17 +81,32 @@ def pending_release(repo, branch, bot, published, tags):
 def main():
     repo, mode = os.environ["ADDON_REPOSITORY"], os.environ["RELEASE_MODE"]
     tags = {tag for tag in git("tag", "--list", "v*").splitlines() if STABLE_TAG.fullmatch(tag)}
+    published = published_tags(repo)
     if mode == "publish":
         tag = os.environ["RELEASE_TAG"].strip()
         if tag not in tags:
             raise SystemExit(f"Choose an existing vX.Y.Z tag in {repo}.")
-        if tag in published_tags(repo):
+        expected_sha = os.environ["RELEASE_TAG_SHA"]
+        ref = f"refs/tags/{tag}"
+        commit_ref = f"{ref}^{{commit}}"
+        if expected_sha and expected_sha not in {git("rev-parse", ref), git("rev-parse", commit_ref)}:
+            raise SystemExit(f"{tag} changed since the event that triggered this run.")
+        if tag in published:
             print(f"{repo} already has a GitHub Release for {tag}.")
             return
         plan = {"tag": tag}
+    elif mode == "merged-pr":
+        title, commit = os.environ["PR_TITLE"], os.environ["MERGE_COMMIT"]
+        match = RELEASE_TITLE.fullmatch(title)
+        if not match or commit not in git("rev-list", "--first-parent", "HEAD").splitlines():
+            raise SystemExit("Expected a changelog PR merged into the default branch.")
+        tag = match[1]
+        if tag in published:
+            print(f"{repo} already has a GitHub Release for {tag}.")
+            return
+        plan = release_for_commit(repo, tag, commit, title, tags)
     else:
-        plan = pending_release(repo, os.environ["ADDON_BRANCH"], f"{os.environ['RELEASE_APP_SLUG']}[bot]",
-                               published_tags(repo), tags)
+        plan = pending_release(repo, os.environ["ADDON_BRANCH"], published, tags)
 
     if not plan:
         print(f"No pending release for {repo}.")

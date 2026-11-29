@@ -3,9 +3,6 @@ description: Package the addon and sync its CurseForge description
 inputs:
   tag:
     description: Tag to package and upload before syncing the description
-  repository-id:
-    description: GitHub repository ID used to record upload attempts in the shared repository
-    required: true
   retry-upload:
     description: Whether to allow another upload attempt for this tag
     default: 'false'
@@ -13,7 +10,7 @@ inputs:
     description: CurseForge API token
     required: true
   github-token:
-    description: Release App token for the addon repository
+    description: GitHub token for the addon repository
     required: true
 runs:
   using: composite
@@ -24,7 +21,7 @@ runs:
         CF_API_TOKEN: ${{ inputs.curseforge-token }}
       run: |
         if [[ -z "$CF_API_TOKEN" ]]; then
-          echo '::error::Set the CF_API_TOKEN secret in the shared release repository.'
+          echo '::error::Set the CF_API_TOKEN secret in the addon repository.'
           exit 1
         fi
 
@@ -58,7 +55,6 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        ADDON_REPOSITORY_ID: ${{ inputs.repository-id }}
         RELEASE_TAG: ${{ inputs.tag }}
         RETRY_UPLOAD: ${{ inputs.retry-upload }}
       run: bash "$GITHUB_ACTION_PATH/record_upload_attempt.sh"
