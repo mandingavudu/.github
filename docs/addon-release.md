@@ -1,35 +1,69 @@
 # Shared addon releases
 
-The **Addon release** workflow in [mandingavudu/.github](https://github.com/mandingavudu/.github/actions/workflows/addon-release.yml) prepares changelogs, signs release tags, and publishes addons to CurseForge. Add a repository to the release GitHub App's installation to enroll it.
+Each addon opts in by adding its own `.github/workflows/release.yml`. The caller defines the triggers and passes the credentials. The reusable workflow in `mandingavudu/.github` handles changelog PRs, signed tags, GitHub Releases, and CurseForge publishing.
 
-## Set up the release GitHub App
+## Set up an addon repository
 
-The GitHub App gives the workflow a bot identity for opening changelog PRs, pushing signed tags, and creating GitHub Releases.
+1. Check that the default branch has a root TOC with a numeric `X-Curse-Project-ID`, a `README.md`, and a `CHANGELOG.md`. To prepare releases, the latest stable `vX.Y.Z` tag on the default branch's first-parent history must match the first release heading, formatted as `# X.Y.Z` or `## X.Y.Z`.
+2. Enable squash merging under **Settings → General → Pull Requests**. In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests** so the workflow can open the changelog PR. If branch or tag rules apply, make sure GitHub Actions can update `automation/weekly-release` and create stable version tags. [GitHub Actions repository settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests)
+3. Register the SSH public key with the account that will sign releases, using **Settings → SSH and GPG keys → New SSH key → Signing Key**. Use an email associated with that account. [GitHub SSH signing keys](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account)
+4. Add the following under **Settings → Secrets and variables → Actions** in the addon repo. The workflow uses GitHub's built-in token for GitHub writes.
 
-1. Open **Settings → Developer settings → GitHub Apps → New GitHub App** for the account that owns the addon repositories. Pick a name and use the owner's GitHub profile URL as the homepage.
-2. Turn off **Webhook → Active**. Under **Repository permissions**, set **Contents** and **Pull requests** to **Read and write**. Choose **Only on this account**, then create the app. [GitHub App registration](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
-3. On the app's **General** page, copy the **Client ID**. Under **Private keys**, select **Generate a private key** to download the app's `.pem` file. [GitHub App private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps#generating-private-keys)
-4. Open **Install App**, select the repository owner, then choose **Only select repositories** and select the addons to manage. [GitHub App installation](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app)
+   | Name | Type | Value |
+   | --- | --- | --- |
+   | `RELEASE_SIGNING_EMAIL` | Variable | Email of the GitHub account that owns the SSH signing key |
+   | `RELEASE_SIGNING_KEY` | Secret | Full contents of the SSH private signing key |
+   | `CF_API_TOKEN` | Secret | CurseForge upload token for the addon |
 
-## Configure the shared repository
+## Add the caller workflow
 
-Add these values once in this repository under **Settings → Secrets and variables → Actions**.
+Add the following as `.github/workflows/release.yml` on the addon's default branch. The example prepares releases on Mondays at 19:00 BRT. Use the addon's default branch in the pull request trigger.
 
-| Name | Type | Value |
-| --- | --- | --- |
-| `RELEASE_APP_CLIENT_ID` | Variable | GitHub App client ID |
-| `RELEASE_SIGNING_EMAIL` | Variable | Email of the GitHub account that owns the SSH signing key |
-| `RELEASE_APP_PRIVATE_KEY` | Secret | Full contents of the GitHub App's downloaded `.pem` file |
-| `RELEASE_SIGNING_KEY` | Secret | SSH private signing key with the public key registered on GitHub as a signing key |
-| `CF_API_TOKEN` | Secret | CurseForge token with permission to publish the enrolled projects |
+```yaml
+name: Release
 
-The app key authenticates the workflow to GitHub. The SSH key signs the Git tag. [GitHub tag signing](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-tags)
+on:
+  schedule:
+    - cron: '0 19 * * 1'
+      timezone: America/Sao_Paulo
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Release operation
+        type: choice
+        options: [run, prepare, scan, publish, description]
+        default: run
+      tag:
+        description: Existing vX.Y.Z tag (required for publish)
+        type: string
+      retry-upload:
+        description: Retry a prior attempt after checking CurseForge
+        type: boolean
+        default: false
+  pull_request:
+    branches: [main]
+    types: [closed]
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
-## Configure an addon repository
+jobs:
+  release:
+    uses: mandingavudu/.github/.github/workflows/addon-release.yml@main
+    permissions:
+      contents: write
+      deployments: write
+      pull-requests: write
+    with:
+      mode: ${{ inputs.mode || 'run' }}
+      tag: ${{ inputs.tag }}
+      retry-upload: ${{ inputs.retry-upload == true }}
+      signing-email: ${{ vars.RELEASE_SIGNING_EMAIL }}
+    secrets:
+      signing-key: ${{ secrets.RELEASE_SIGNING_KEY }}
+      curseforge-token: ${{ secrets.CF_API_TOKEN }}
+```
 
-An enrolled addon needs a root TOC with `X-Curse-Project-ID`, a `README.md`, and a `CHANGELOG.md`. Use a stable `vX.Y.Z` tag on the first-parent history of the default branch with a matching first release heading, formatted as `# X.Y.Z` or `## X.Y.Z`.
-
-For an addon that needs LibEQOL, add `.github/addon-release.json` to that addon repository. The workflow reads the file from the tagged commit and installs LibEQOL before packaging.
+If the addon needs LibEQOL, add `.github/addon-release.json` with the following setting. The publisher reads it from the tagged commit.
 
 ```json
 {
@@ -39,30 +73,33 @@ For an addon that needs LibEQOL, add `.github/addon-release.json` to that addon 
 
 ## Prepare and publish a release
 
-The workflow checks for changes on Mondays at 19:00 Brasília time (BRT). A breaking Conventional Commit triggers a major bump, `feat` triggers a minor bump, and `fix` or `perf` triggers a patch bump. The workflow opens or updates one changelog-only PR when a release is due.
+A breaking Conventional Commit triggers a major bump, `feat` triggers a minor bump, and `fix` or `perf` triggers a patch bump. When a release is due, the scheduled run opens or updates a changelog-only PR. If GitHub shows **Approve workflows to run** on the PR, use it to start the checks. [GitHub token trigger behavior](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
 
-Squash-merge the changelog PR when ready. Every 30 minutes the workflow checks for merged release PRs and new manual tags. It signs an empty-message tag on the merged changelog commit, packages the addon, uploads it to CurseForge, and creates its GitHub Release. It then updates the CurseForge description from the tagged `README.md`.
+Squash-merge the changelog PR. That starts a run in the addon repo which signs an empty-message tag on the squash commit, publishes it to GitHub and CurseForge, and updates the CurseForge description from the tagged README.
 
-## Run the workflow manually
+From the addon checkout, run the following to check for a pending release immediately. If there is a merged changelog PR or eligible unpublished tag, the workflow publishes it. If there is nothing ready to publish, it checks for a version bump and prepares a changelog PR when needed.
 
-Choose **Run workflow** on the **Addon release** workflow in this repository.
+```bash
+gh workflow run release.yml -f mode=run
+```
 
-| Mode | What it does |
+| Manual mode | What it does |
 | --- | --- |
-| `prepare` | Check for a version bump and open or update a changelog PR. Leave the repository blank to check all enrolled addons. |
-| `scan` | Check for merged changelog PRs or eligible tags and publish pending releases. Leave the repository blank to scan all enrolled addons. |
-| `publish` | Publish a specific existing `vX.Y.Z` tag. Enter the repository name and tag. |
-| `description` | Sync the CurseForge description from the addon's default-branch README. Enter the repository name. |
+| `run` | Publish a pending release or prepare the next changelog PR. |
+| `prepare` | Check for a version bump and open or update the changelog PR. |
+| `scan` | Publish a pending release after a changelog merge or tag push. |
+| `publish` | Publish a specific existing `vX.Y.Z` tag. Fill in the tag input. |
+| `description` | Sync the CurseForge description from the addon's default-branch README. |
 
 ## Release from a manual tag
 
-Squash-merge the changelog with a heading for the release version. From that commit, create and push a signed tag with an empty message.
+Squash-merge the changelog with the new version heading. From the release commit, create and push a signed tag with an empty message.
 
 ```bash
 git tag -s -m '' v1.4.1
 git push origin refs/tags/v1.4.1
 ```
 
-The scan picks up stable tags on the first-parent history of the default branch when their version is newer than the latest published GitHub Release. For an addon with no GitHub Release yet, run `publish` with the tag to establish that starting point. Tags with an existing GitHub Release are skipped. A manual tag publication also updates the CurseForge project description from the tagged README.
+A manually pushed stable tag starts publication. Use `gh workflow run release.yml -f mode=publish -f tag=v1.4.1` to publish an existing tag directly. Tags with existing GitHub Releases are skipped.
 
-The workflow records upload attempts in the shared repository's GitHub Deployments. If an attempt failed before the GitHub Release was created, check whether CurseForge received the upload. Use `publish` with `retry-upload` to try again once you have verified the file is absent.
+The workflow records upload attempts in the addon repo's GitHub Deployments. If a run fails before the GitHub Release is created, check CurseForge for the file. If the file is absent, rerun `publish` with `retry-upload` enabled.

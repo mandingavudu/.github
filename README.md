@@ -6,13 +6,9 @@ Shared repository settings and addon release automation for `mandingavudu`.
 
 ### addon-release
 
-Manages releases for the addons enrolled in the GitHub App. It prepares changelog pull requests, signs release tags after merge, and publishes tagged addons to CurseForge. [Workflow file](.github/workflows/addon-release.yml) · [Setup and release guide](docs/addon-release.md)
+Reusable workflow called by each addon's `release.yml`. It prepares changelog pull requests, signs release tags after merge, and publishes tagged addons to CurseForge. [Workflow file](.github/workflows/addon-release.yml) · [Setup and release guide](docs/addon-release.md)
 
 ## Actions
-
-### discover-addon-repositories
-
-Lists active addon repositories in the release App installation. [Action file](.github/actions/discover-addon-repositories/action.yml)
 
 ### prepare-release
 
