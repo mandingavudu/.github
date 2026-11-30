@@ -91,6 +91,7 @@ jobs:
 
       - name: Create or update the changelog PR
         if: steps.notes.outputs.version != ''
+        id: changelog-pr
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ github.token }}
@@ -100,6 +101,17 @@ jobs:
           sign-commits: true
           title: 'chore(release): add ${{ steps.notes.outputs.version }} changelog'
           commit-message: 'chore(release): add ${{ steps.notes.outputs.version }} changelog'
+
+      - name: Mention the repository owner
+        if: steps.changelog-pr.outputs.pull-request-operation == 'created'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.changelog-pr.outputs.pull-request-number }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: >-
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+          -f body="@$REPO_OWNER Please review the changelog for this release." --silent
 
       - name: Check out the merged changelog commit
         if: steps.plan.outputs.merge-commit != ''
